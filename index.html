@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mashina Poygasi</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: linear-gradient(180deg, #87ceeb 0%, #cfefff 35%, #5dbb63 35%, #4ea34f 100%);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .wrap {
+      width: 100%;
+      display: flex;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .panel {
+      position: relative;
+      width: 420px;
+      max-width: 95vw;
+    }
+
+    canvas {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 24px;
+      background: #5ea85a;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.28);
+      border: 6px solid rgba(255,255,255,0.8);
+    }
+
+    .hud {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      right: 14px;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+    }
+
+    .badge {
+      background: rgba(0, 0, 0, 0.55);
+      color: white;
+      padding: 10px 14px;
+      border-radius: 14px;
+      font-weight: 700;
+      font-size: 14px;
+      backdrop-filter: blur(4px);
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .card {
+      width: 88%;
+      background: rgba(0, 0, 0, 0.72);
+      color: white;
+      text-align: center;
+      padding: 24px;
+      border-radius: 24px;
+      box-shadow: 0 18px 40px rgba(0,0,0,0.35);
+    }
+
+    h1 {
+      margin: 0 0 12px;
+      font-size: 30px;
+    }
+
+    p {
+      margin: 8px 0;
+      line-height: 1.5;
+      font-size: 15px;
+    }
+
+    button {
+      margin-top: 16px;
+      border: none;
+      background: #ff4747;
+      color: white;
+      padding: 12px 18px;
+      border-radius: 14px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+
+    button:hover { transform: translateY(-2px); }
+    button:active { transform: translateY(0); opacity: 0.9; }
+
+    .mobile {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .ctrl {
+      user-select: none;
+      background: rgba(255,255,255,0.12);
+      border: 1px solid rgba(255,255,255,0.15);
+      padding: 14px;
+      border-radius: 16px;
+      font-weight: 700;
+    }
+
+    .hidden { display: none; }
+
+    @media (min-width: 900px) {
+      .mobile { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="panel">
+      <canvas id="game" width="420" height="720"></canvas>
+
+      <div class="hud">
+        <div class="badge">Hisob: <span id="score">0</span></div>
+        <div class="badge">Tezlik: <span id="speed">1</span></div>
+      </div>
+
+      <div class="overlay" id="startOverlay">
+        <div class="card">
+          <h1>Mashina Poygasi</h1>
+          <p>Chap va o‘ng tugmalar bilan mashinani boshqar.</p>
+          <p>To‘siqlarga tegma. Qancha uzoq yursang, hisob shuncha oshadi.</p>
+          <button id="startBtn">Boshlash</button>
+          <div class="mobile">
+            <div></div>
+            <div class="ctrl">↑
+            </div>
+            <div></div>
+            <div class="ctrl">←</div>
+            <div class="ctrl">↓</div>
+            <div class="ctrl">→</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="overlay hidden" id="gameOverOverlay">
+        <div class="card">
+          <h1>O‘yin tugadi</h1>
+          <p>Yakuniy hisob: <strong id="finalScore">0</strong></p>
+          <p>Yana urinib ko‘r!</p>
+          <button id="restartBtn">Qayta boshlash</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+
+    const scoreEl = document.getElementById('score');
+    const speedEl = document.getElementById('speed');
+    const finalScoreEl = document.getElementById('finalScore');
+    const startOverlay = document.getElementById('startOverlay');
+    const gameOverOverlay = document.getElementById('gameOverOverlay');
+    const startBtn = document.getElementById('startBtn');
+    const restartBtn = document.getElementById('restartBtn');
+
+    const road = {
+      x: 80,
+      y: 0,
+      width: 260,
+      height: canvas.height,
+      laneCount: 3
+    };
+
+    const player = {
+      width: 54,
+      height: 100,
+      x: canvas.width / 2 - 27,
+      y: canvas.height - 130,
+      speed: 6,
+      color: '#ff2d2d'
+    };
+
+    let keys = { ArrowLeft: false, ArrowRight: false };
+    let obstacles = [];
+    let roadOffset = 0;
+    let spawnTimer = 0;
+    let score = 0;
+    let gameSpeed = 4;
+    let running = false;
+    let animationId = null;
+
+    function resetGame() {
+      player.x = canvas.width / 2 - player.width / 2;
+      obstacles = [];
+      roadOffset = 0;
+      spawnTimer = 0;
+      score = 0;
+      gameSpeed = 4;
+      updateHud();
+    }
+
+    function updateHud() {
+      scoreEl.textContent = Math.floor(score);
+      speedEl.textContent = (gameSpeed / 4).toFixed(1);
+    }
+
+    function laneX(laneIndex) {
+      const laneWidth = road.width / road.laneCount;
+      return road.x + laneIndex * laneWidth + laneWidth / 2;
+    }
+
+    function spawnObstacle() {
+      const lane = Math.floor(Math.random() * road.laneCount);
+      const width = 54;
+      const height = 100;
+      obstacles.push({
+        x: laneX(lane) - width / 2,
+        y: -height - 20,
+        width,
+        height,
+        color: ['#1e90ff', '#ffd43b', '#8a2be2', '#00c853'][Math.floor(Math.random() * 4)]
+      });
+    }
+
+    function drawBackground() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Grass
+      ctx.fillStyle = '#56a94f';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Road
+      ctx.fillStyle = '#444';
+      ctx.fillRect(road.x, road.y, road.width, road.height);
+
+      // Road edges
+      ctx.fillStyle = '#d9d9d9';
+      ctx.fillRect(road.x - 6, 0, 6, canvas.height);
+      ctx.fillRect(road.x + road.width, 0, 6, canvas.height);
+
+      // Center lane lines
+      ctx.fillStyle = '#fff';
+      const laneWidth = road.width / road.laneCount;
+      for (let i = 1; i < road.laneCount; i++) {
+        const lx = road.x + i * laneWidth - 4;
+        for (let y = -40 + (roadOffset % 80); y < canvas.height; y += 80) {
+          ctx.fillRect(lx, y, 8, 40);
+        }
+      }
+    }
+
+    function drawCar(car) {
+      ctx.save();
+      ctx.fillStyle = car.color;
+      ctx.fillRect(car.x + 8, car.y + 14, car.width - 16, car.height - 28);
+
+      ctx.fillStyle = '#111';
+      ctx.fillRect(car.x + 4, car.y + 18, 10, 22);
+      ctx.fillRect(car.x + car.width - 14, car.y + 18, 10, 22);
+      ctx.fillRect(car.x + 4, car.y + car.height - 40, 10, 22);
+      ctx.fillRect(car.x + car.width - 14, car.y + car.height - 40, 10, 22);
+
+      ctx.fillStyle = '#9ad1ff';
+      ctx.fillRect(car.x + 14, car.y + 22, car.width - 28, 22);
+      ctx.fillRect(car.x + 14, car.y + 54, car.width - 28, 20);
+
+      ctx.fillStyle = '#222';
+      ctx.fillRect(car.x + 12, car.y + 10, car.width - 24, 10);
+      ctx.fillRect(car.x + 12, car.y + car.height - 20, car.width - 24, 10);
+      ctx.restore();
+    }
+
+    function movePlayer() {
+      if (keys.ArrowLeft) player.x -= player.speed;
+      if (keys.ArrowRight) player.x += player.speed;
+
+      const minX = road.x + 8;
+      const maxX = road.x + road.width - player.width - 8;
+      if (player.x < minX) player.x = minX;
+      if (player.x > maxX) player.x = maxX;
+    }
+
+    function updateObstacles() {
+      spawnTimer++;
+      const spawnRate = Math.max(30, 65 - Math.floor(score / 30));
+      if (spawnTimer >= spawnRate) {
+        spawnObstacle();
+        spawnTimer = 0;
+      }
+
+      for (let i = obstacles.length - 1; i >= 0; i--) {
+        obstacles[i].y += gameSpeed;
+
+        if (checkCollision(player, obstacles[i])) {
+          endGame();
+          return;
+        }
+
+        if (obstacles[i].y > canvas.height + 20) {
+          obstacles.splice(i, 1);
+          score += 10;
+          if (score % 50 === 0) gameSpeed += 0.4;
+          updateHud();
+        }
+      }
+    }
+
+    function checkCollision(a, b) {
+      return (
+        a.x < b.x + b.width &&
+        a.x + a.width > b.x &&
+        a.y < b.y + b.height &&
+        a.y + a.height > b.y
+      );
+    }
+
+    function drawObstacles() {
+      for (const obs of obstacles) drawCar(obs);
+    }
+
+    function gameLoop() {
+      drawBackground();
+      roadOffset += gameSpeed;
+      movePlayer();
+      updateObstacles();
+      drawObstacles();
+      drawCar(player);
+
+      if (running) animationId = requestAnimationFrame(gameLoop);
+    }
+
+    function startGame() {
+      resetGame();
+      running = true;
+      startOverlay.classList.add('hidden');
+      gameOverOverlay.classList.add('hidden');
+      if (animationId) cancelAnimationFrame(animationId);
+      gameLoop();
+    }
+
+    function endGame() {
+      running = false;
+      cancelAnimationFrame(animationId);
+      finalScoreEl.textContent = Math.floor(score);
+      gameOverOverlay.classList.remove('hidden');
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key in keys) {
+        keys[e.key] = true;
+        e.preventDefault();
+      }
+    });
+
+    document.addEventListener('keyup', (e) => {
+      if (e.key in keys) {
+        keys[e.key] = false;
+        e.preventDefault();
+      }
+    });
+
+    startBtn.addEventListener('click', startGame);
+    restartBtn.addEventListener('click', startGame);
+
+    // Mobile touch controls
+    let touchStartX = null;
+    canvas.addEventListener('touchstart', (e) => {
+      touchStartX = e.touches[0].clientX;
+    }, { passive: true });
+
+    canvas.addEventListener('touchmove', (e) => {
+      if (touchStartX === null || !running) return;
+      const x = e.touches[0].clientX;
+      const diff = x - touchStartX;
+      player.x += diff * 0.08;
+      touchStartX = x;
+    }, { passive: true });
+
+    drawBackground();
+    drawCar(player);
+  </script>
+</body>
+</html>
